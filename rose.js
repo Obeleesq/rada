@@ -21,8 +21,9 @@ glowPaint.fillStyle=sparkGradient;glowPaint.fillRect(0,0,48,48);
 const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=x=>{const t=clamp(x);return t*t*(3-2*t);};
 function resize(){
- width=innerWidth;height=innerHeight;
- const dpr=Math.min(devicePixelRatio||1,2);
+ const bounds=canvas.parentElement.getBoundingClientRect();
+ width=Math.round(bounds.width);height=Math.round(bounds.height);
+ const dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(1400000/(width*height)));
  canvas.width=width*dpr;canvas.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
  mask.width=Math.ceil(width/2);mask.height=Math.ceil(height/2);
  font=Math.max(2.6,Math.min(4,width/140));cells=[];
@@ -53,7 +54,11 @@ function resize(){
 
 
 }
-addEventListener('resize',resize);
+let resizeFrame=0;
+function scheduleResize(){cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(resize);}
+addEventListener('resize',scheduleResize);
+addEventListener('pageshow',scheduleResize);
+if(window.visualViewport)visualViewport.addEventListener('resize',scheduleResize);
 const greetingFont=new FontFace('Greeting','url(greeting.ttf)');
 greetingFont.load().then(face=>{document.fonts.add(face);resize();}).catch(()=>{});resize();
 // Sample curved petal surfaces in three dimensions, then shade and depth-sort
@@ -196,6 +201,7 @@ function introduction(t){
 }
 function render(now){
  requestAnimationFrame(render);
+ if(document.hidden)return;
  const frameInterval=1000/80;
  if(now-lastFrame<frameInterval-.2)return;
  lastFrame=now-(now-lastFrame)%frameInterval;
@@ -249,11 +255,27 @@ function render(now){
  }
 
 }
+
+let starting=false,hiddenAt=null,resumeMusic=false;
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){
+  hiddenAt=performance.now();resumeMusic=!audio.paused;audio.pause();
+ }else{
+  if(hiddenAt!==null&&startedAt!==null)startedAt+=performance.now()-hiddenAt;
+  hiddenAt=null;
+  if(resumeMusic)audio.play().catch(()=>{button.hidden=false;button.textContent='Продолжить';});
+ }
+});
 button.onclick=async()=>{
- if(!audio.paused){audio.pause();button.textContent='Нажми';return;}
- if(audio.ended)audio.currentTime=0;
- try{await audio.play();if(startedAt===null)startedAt=performance.now();button.hidden=true;}
- catch{button.textContent='Нажми ещё раз';}
+ if(starting)return;
+ starting=true;button.disabled=true;
+ try{
+  // Invoke play directly in the tap handler for Safari's user-activation rule.
+  await audio.play();
+  if(startedAt===null)startedAt=performance.now();
+  button.hidden=true;
+ }catch{button.hidden=false;button.textContent='Нажми ещё раз';}
+ finally{starting=false;button.disabled=false;}
 };
 audio.onended=()=>button.textContent='Нажми';
 requestAnimationFrame(render);
